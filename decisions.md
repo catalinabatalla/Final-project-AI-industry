@@ -145,6 +145,8 @@ HR, RR and SpO2 are measured about **every second**; the cuff only **every few m
 
 **Check (notebook 01, section 5.2):** on the block median, NBPs < 90 occurs in 8.3% and HR > 120 in 4.8% of the measured blocks; SpO2 < 90 only in 0.9%. The block min/max cross the RR and SpO2 thresholds far more often (RR > 30: 44%, SpO2 < 90: 22%), mostly due to short artifacts. Events are therefore defined on the block median and must last ≥ 15 minutes.
 
+**Labelling (notebook 01, step 6):** a block is abnormal if the median of at least one signal crosses a threshold; an **event onset** is an abnormal block after at least 1 hour (4 blocks) of normal blocks. For the labels only, the last real cuff value is carried forward for ≤ 1 hour. Result: 353 onsets in 72 of the 84 stays; hypotension is the most common (189), then tachypnea (68) and desaturation (40). Bradycardia (2) and bradypnea (5) are too rare to model separately.
+
 ---
 
 ## D9 – Plausibility ranges (impossible values)
