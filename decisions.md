@@ -143,10 +143,6 @@ HR, RR and SpO2 are measured about **every second**; the cuff only **every few m
 - Critical Tachycardia ($HR > 120$ bpm) or Bradycardia ($HR < 45$ bpm)
 - Severe Tachypnea ($RR > 30$ rpm) or Bradypnea ($RR < 8$ rpm)
 
-**Why personal baseline (first 4–6 hours):**
-- ICU patients have heterogeneous chronic baselines (e.g. a patient with COPD or chronic hypertension); universal population thresholds cause massive false alarms and alarm fatigue.
-- Evaluating whether the anomaly score (KDE / Autoencoder reconstruction error) rises 30–60 minutes *before* the clinical threshold is breached provides a concrete, industry-grade metric for predictive monitoring.
-
 **Resolved points:**
 - **Baseline:** the first hours of a stay are not always stable, so we use a rolling 4-hour baseline instead (see above).
 - **Labels on real measurements:** events are defined on measured values (with the last cuff value carried forward for ≤ 1 hour), not on filled-in ones, so gap filling cannot create or hide events.
