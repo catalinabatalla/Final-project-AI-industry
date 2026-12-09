@@ -120,14 +120,22 @@ HR, RR and SpO2 are measured about **every second**; the cuff only **every few m
 
 **Why median, min, max and std instead of the mean:** HR, RR and SpO2 have ~900 values per block (one per second). The mean is sensitive to outliers and hides short dips or peaks (e.g. 2 minutes of SpO2 < 90%). The median gives a robust typical value; min and max keep short extremes visible; the std shows how restless the signal was.
 
-**Filling gaps (notebook 02):** a GP with a Matérn kernel (ν = 1.5) and a noise term. A GP with learned noise predicted hidden values better than one forced through every measurement (CV-RMSE 5.96 vs. 7.44 mmHg, notebook 00, section 12.1). It does smooth out single low values, so we keep the original measurements next to the filled values.
+**Filling gaps (notebook 02):** two versions, for two purposes.
+- **For analysing data afterwards:** a GP with a Matérn kernel (ν = 1.5) and a noise term, using measurements before and after each gap. It was the most accurate method (test RMSE 10.9 vs. 11.3 mmHg for a straight line; sections 2–7). A GP with learned noise also beat one forced through every measurement (notebook 00, section 12.1).
+- **For the models (early warning): ffill**, the last real value of the patient. Early warning may only use the past (course module 01): the GP above uses values after a gap, so a filled value at 12:30 already "knows" a low blood pressure at 13:00. When only the past may be used, the GP and ffill were practically equal (RMSE 13.5 vs. 13.8 mmHg, validation; notebook 02, section 8), and the GP's 95% band was too optimistic (86–91%). We chose ffill: as accurate, simpler, and in line with the course notes (ffill works because of "inertia"; GPs extrapolate poorly). Before a patient's first measurement we use the training mean. Per signal we also store the hours since the last real measurement (`hours_since`). Saved as `grids_15min_causal.parquet` (section 9).
+- Not using the future raises the filling error from ~11–12 to ~13.5 mmHg: the honest cost of predicting in real time.
 
 **Expected effect on alarms:** more points per hour should help to catch deterioration earlier (fewer false negatives), but more filled-in values may cause more false alarms (false positives). A missed deterioration is usually worse in the ICU, so we accept this risk; the balance is tested with the cost model (notebook 05).
 
 ---
 
 ## D8 – What we predict: Early warning of composite clinical events
-**Decision:** We predict the onset of **composite critical deterioration events** using each patient's **first 4–6 stable hours** as their individual baseline.
+**Decision:** We try to warn before the onset of a clinical deterioration event (below), with anomaly scores that compare each moment with normal behaviour, both across patients and relative to the patient's own recent past.
+
+**Why a personal baseline:**
+- ICU patients differ a lot from each other (e.g. chronic high blood pressure); comparing everyone with the same thresholds would cause many false alarms (alarm fatigue).
+- We do not use the first hours of a stay as the baseline, because they are not always stable (e.g. the first included stay starts with HR ≈ 129 bpm). Instead, the baseline is the patient's median over the **previous 4 hours** (past only), recalculated for every block (notebook 03, section 5).
+- We evaluate whether an anomaly score rises *before* an onset, and how early (lead time), compared with a simple threshold rule (notebook 05).
 
 **Clinical definition of deterioration events:**
 - Acute Hypotension ($SBP < 90$ mmHg for ≥ 15 min) or Hypertensive Crisis ($SBP > 180$ mmHg)
@@ -139,9 +147,9 @@ HR, RR and SpO2 are measured about **every second**; the cuff only **every few m
 - ICU patients have heterogeneous chronic baselines (e.g. a patient with COPD or chronic hypertension); universal population thresholds cause massive false alarms and alarm fatigue.
 - Evaluating whether the anomaly score (KDE / Autoencoder reconstruction error) rises 30–60 minutes *before* the clinical threshold is breached provides a concrete, industry-grade metric for predictive monitoring.
 
-**Open points (to check in notebook 01):**
-- **Baseline:** the first hours of a stay are not always stable. E.g. the first included stay starts with HR ≈ 129 bpm, above the event threshold. We need to check how often this happens before using the first 4–6 hours as a baseline.
-- **Labels on real measurements:** events are defined on measured values, not on filled-in ones, so gap filling cannot create or hide events.
+**Resolved points:**
+- **Baseline:** the first hours of a stay are not always stable, so we use a rolling 4-hour baseline instead (see above).
+- **Labels on real measurements:** events are defined on measured values (with the last cuff value carried forward for ≤ 1 hour), not on filled-in ones, so gap filling cannot create or hide events.
 
 **Check (notebook 01, section 5.2):** on the block median, NBPs < 90 occurs in 8.3% and HR > 120 in 4.8% of the measured blocks; SpO2 < 90 only in 0.9%. The block min/max cross the RR and SpO2 thresholds far more often (RR > 30: 44%, SpO2 < 90: 22%), mostly due to short artifacts. Events are therefore defined on the block median and must last ≥ 15 minutes.
 
@@ -160,6 +168,23 @@ HR, RR and SpO2 are measured about **every second**; the cuff only **every few m
 
 **Limitation:** no comparison with random windows; extra oxygen can mask a short apnea. Bradypnea (RR < 8, D8) stays detectable.
 
+---
+## D10 – KDE anomaly detection (notebook 03)
+**Decision:** a Gaussian KDE on the 5 vital signs (past-only, scaled), learned on the normal blocks of the training patients. The anomaly score is the negative log-density: higher means more unusual. We use two versions:
+- **KDE:** the 5 values themselves (bandwidth 0.7).
+- **Personal KDE:** the deviation of each signal from the patient's median over the previous 4 hours (bandwidth 0.3).
+
+**Why:**
+- **Only the 5 medians:** a KDE works best with few columns (with many, the training data gets too thin: the curse of dimensionality). Min/max/std contain many short artifacts, and `hours_since` is not a vital sign.
+- **Only normal training blocks:** abnormal blocks would make abnormal values look normal.
+- **Bandwidth chosen with GridSearchCV, holding out whole patients (GroupKFold):** otherwise neighbouring blocks of the same patient would make the test too easy. The score is almost flat for bandwidths 0.5–1.0, so the exact choice matters little.
+
+**Result (validation):**
+- The KDE gives abnormal blocks higher scores (median 7.06 vs. 6.23), but with a lot of overlap.
+- Around onsets, neither score clearly rises beforehand: the KDE only in the last ~15 minutes, the personal KDE not at all. At the onset both jump; the personal KDE more sharply, and it returns to its level faster.
+- The KDE reacts to how unusual a patient is; the personal KDE to sudden changes. This matches notebook 01 (section 6.1): the vital signs barely change before an event, so little early warning is possible.
+
+**Limitation:** the labels are used to leave abnormal blocks out of training (not to teach the model what an event looks like). Both scores are compared on alarms and lead time in notebook 05.
 ---
 ## ⚠️ Known data issue: the cuff blood pressure (NBP)
 The cuff causes most of our data problems:
